@@ -13,7 +13,9 @@
     "reel": "node --env-file-if-exists=.env src/reel.js",
     "specs": "node src/spec.js",
     "brand": "node src/brand.js",
-    "post": "node --env-file-if-exists=.env src/post.js"
+    "post": "node --env-file-if-exists=.env src/post.js",
+    "links": "node src/links.js",
+    "dm:deploy": "wrangler deploy --config dm/wrangler.toml"
   },
   "engines": {
     "node": ">=20"

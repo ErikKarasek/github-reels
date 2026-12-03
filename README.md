@@ -62,6 +62,19 @@ TikTok:
 2. Register the redirect URI `http://127.0.0.1:3455/callback/`.
 3. Put `TIKTOK_CLIENT_KEY` and `TIKTOK_CLIENT_SECRET` into `.env`, then run `npm run post -- auth tiktok` and sign in in the browser. The sign-in lasts about half a year and renews itself while you use it.
 
+## REPO auto-reply
+
+`dm/` is a separate Cloudflare Worker (`reels-dm`). Every 10 minutes it reads the comments under the account's reels from the last 7 days and answers each "REPO" with a private reply (a DM) carrying that reel's repo link, plus a short public reply under the comment. Each comment gets one DM at most.
+
+It polls instead of using webhooks because Instagram sends comment webhooks only to apps with Advanced Access, which needs App Review and business verification. Reading and answering comments on your own account works with Standard Access, so an unreviewed app in development mode should be enough.
+
+- `npm run links` uploads which repo belongs to which reel. The Worker recognises a post by the start of its caption, so paste `caption.txt` without rewriting the opening words. Run it after rendering new reels.
+- `npm run dm:deploy` deploys the Worker. `node dm/test.mjs` runs it against a fake Instagram.
+- The only secret is `IG_TOKEN`, a long-lived Instagram User access token: `npx wrangler secret put IG_TOKEN --config dm/wrangler.toml`. The Worker refreshes it weekly and keeps the fresh one in KV. Putting a new secret replaces it.
+- `https://reels-dm.erikkarasek2005.workers.dev` shows when the last pass ran and how many DMs it sent.
+
+Instagram only. TikTok has no API for comments or DMs.
+
 ## The app
 
 **https://github-reels.erikkarasek2005.workers.dev**: scripts, repos and news for each day, built for the phone. On an iPhone: Safari → Share → **Add to Home Screen**.

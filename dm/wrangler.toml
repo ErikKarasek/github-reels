@@ -1,0 +1,20 @@
+# REPO auto-reply: answers "REPO" comments under @wisp.repa reels with the repo link in a DM.
+# Separate from the github-reels site Worker so a site deploy never touches it.
+# This cron is not the paused daily reel job: it only reads comments and sends DMs.
+name = "reels-dm"
+main = "src/index.js"
+compatibility_date = "2026-09-25"
+
+[triggers]
+crons = ["*/10 * * * *"]
+
+[observability]
+enabled = true
+
+# token: the Instagram token after refreshes; links: caption key → repo URL (npm run links);
+# state: answered comment IDs and the last run.
+[[kv_namespaces]]
+binding = "DM"
+id = "c35c4fe619444c65a9c41307ed75484b"
+
+# Secret (set once, by Erik): IG_TOKEN, the long-lived Instagram User access token.
