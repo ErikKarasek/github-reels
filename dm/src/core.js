@@ -87,35 +87,38 @@ export async function run({ env, kv, fetch = globalThis.fetch, now = Date.now() 
   const media = await api(fetch, "/me/media?fields=id,caption,timestamp&limit=15", tok);
   const recent = (media.data || []).filter((m) => now - Date.parse(m.timestamp) < WINDOW_DAYS * DAY);
 
-  for (const m of recent) {
-    const url = linkFor(links, m.caption);
-    const comments = await api(fetch, `/${m.id}/comments?fields=id,text,timestamp,from&limit=50`, tok);
-    for (const c of comments.data || []) {
-      if (state.done[c.id] || !wantsRepo(c.text)) continue;
-      if (c.from?.username === me.username || c.from?.id === me.user_id) continue;
-      if (now - Date.parse(c.timestamp) > WINDOW_DAYS * DAY) continue;
-      if (!url) { summary.unmapped.push(m.id); continue; } // retried on the next pass, once the link is synced
-      try {
-        await api(fetch, `/${me.user_id}/messages`, tok, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ recipient: { comment_id: c.id }, message: { text: dmText(url) } }),
-        });
-        state.done[c.id] = now;
-        summary.sent.push(c.from?.username || c.id);
-        // The public answer is a nice-to-have, the DM already went out.
-        await api(fetch, `/${c.id}/replies?message=${encodeURIComponent(publicReply)}`, tok, { method: "POST" }).catch((e) => summary.errors.push(e.message));
-      } catch (e) {
-        const tries = (state.failed?.[c.id] || 0) + 1;
-        state.failed = { ...state.failed, [c.id]: tries };
-        if (tries >= 3) state.done[c.id] = now; // give up, Erik answers by hand
-        summary.errors.push(e.message);
+  // A failed call after DMs went out must not lose `state`, or the next pass DMs the same people again.
+  try {
+    for (const m of recent) {
+      const url = linkFor(links, m.caption);
+      const comments = await api(fetch, `/${m.id}/comments?fields=id,text,timestamp,from&limit=50`, tok);
+      for (const c of comments.data || []) {
+        if (state.done[c.id] || !wantsRepo(c.text)) continue;
+        if (c.from?.username === me.username || c.from?.id === me.user_id) continue;
+        if (now - Date.parse(c.timestamp) > WINDOW_DAYS * DAY) continue;
+        if (!url) { summary.unmapped.push(m.id); continue; } // retried on the next pass, once the link is synced
+        try {
+          await api(fetch, `/${me.user_id}/messages`, tok, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ recipient: { comment_id: c.id }, message: { text: dmText(url) } }),
+          });
+          state.done[c.id] = now;
+          summary.sent.push(c.from?.username || c.id);
+          // The public answer is a nice-to-have, the DM already went out.
+          await api(fetch, `/${c.id}/replies?message=${encodeURIComponent(publicReply)}`, tok, { method: "POST" }).catch((e) => summary.errors.push(e.message));
+        } catch (e) {
+          const tries = (state.failed?.[c.id] || 0) + 1;
+          state.failed = { ...state.failed, [c.id]: tries };
+          if (tries >= 3) state.done[c.id] = now; // give up, Erik answers by hand
+          summary.errors.push(e.message);
+        }
       }
     }
+  } finally {
+    for (const [id, at] of Object.entries(state.done)) if (now - at > (WINDOW_DAYS + 1) * DAY) { delete state.done[id]; delete state.failed?.[id]; }
+    state.lastRun = { at: new Date(now).toISOString(), sent: summary.sent.length, unmapped: [...new Set(summary.unmapped)].length, errors: summary.errors.length };
+    if (JSON.stringify(state) !== before) await kv.put("state", JSON.stringify(state));
   }
-
-  for (const [id, at] of Object.entries(state.done)) if (now - at > (WINDOW_DAYS + 1) * DAY) { delete state.done[id]; delete state.failed?.[id]; }
-  state.lastRun = { at: new Date(now).toISOString(), sent: summary.sent.length, unmapped: [...new Set(summary.unmapped)].length, errors: summary.errors.length };
-  if (JSON.stringify(state) !== before) await kv.put("state", JSON.stringify(state));
   return summary;
 }
