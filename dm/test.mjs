@@ -11,7 +11,7 @@ function kv(init = {}) {
   return { get: async (k) => m.get(k) ?? null, put: async (k, v) => void m.set(k, v), m };
 }
 
-function fakeIg({ failDm = false } = {}) {
+function fakeIg({ failDm = false, failComments = null } = {}) {
   const calls = [];
   const fetch = async (url, init = {}) => {
     calls.push({ url, method: init.method || "GET", body: init.body, auth: init.headers?.Authorization });
@@ -23,6 +23,7 @@ function fakeIg({ failDm = false } = {}) {
       { id: "m2", caption: "Úplně jiný reel bez odkazu", timestamp: iso(DAY) },
       { id: "m3", caption: "Vložíš odkaz a zhruba za 2 minuty", timestamp: iso(9 * DAY) },
     ] });
+    if (failComments && url.includes(`/${failComments}/comments`)) return { ok: false, json: async () => ({ error: { message: "rate limited" } }) };
     if (url.includes("/m1/comments")) return ok({ data: [
       { id: "c1", text: "REPO", timestamp: iso(3600e3), from: { id: "99", username: "petr" } },
       { id: "c2", text: "super video", timestamp: iso(3600e3), from: { id: "98", username: "jana" } },
@@ -84,5 +85,16 @@ for (let i = 0; i < 3; i++) await run({ env: { IG_TOKEN: "t" }, kv: store2, fetc
 const ig6 = fakeIg();
 await run({ env: { IG_TOKEN: "t" }, kv: store2, fetch: ig6.fetch, now: now + 1800e3 });
 assert.ok(!ig6.calls.some((c) => c.url.endsWith("/messages")));
+
+// 7. A failing comments fetch after a DM went out still saves state, so nobody is DMed twice.
+const store3 = kv({ links: JSON.stringify(links) });
+const ig7 = fakeIg({ failComments: "m2" });
+await assert.rejects(run({ env: { IG_TOKEN: "t" }, kv: store3, fetch: ig7.fetch, now }), /rate limited/);
+assert.equal(ig7.calls.filter((c) => c.url.endsWith("/messages")).length, 1);
+assert.ok(JSON.parse(store3.m.get("state")).done.c1, "the answered comment is remembered");
+const ig8 = fakeIg();
+s = await run({ env: { IG_TOKEN: "t" }, kv: store3, fetch: ig8.fetch, now: now + 600e3 });
+assert.deepEqual(s.sent, []);
+assert.ok(!ig8.calls.some((c) => c.url.endsWith("/messages")), "the retry does not DM c1 again");
 
 console.log("dm: all checks passed");
